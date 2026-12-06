@@ -11388,6 +11388,17 @@ let upTap = false,
         upTap = downTap = leftTap = rightTap = heavyTap = swingTap = false;
         return f459v0
     };
+    // [ANTI-DELAY] lê o input atual SEM consumir os taps (só pra previsão visual)
+    this.peekInputs = function() {
+        const o = {};
+        o.left = left || leftTap; o.right = right || rightTap;
+        if (SOCD_LAST_WINS && o.left && o.right && lastHoriz) {
+            if (lastHoriz === "left") o.right = false; else o.left = false;
+        }
+        o.up = up || upTap; o.down = down || downTap;
+        o.action = heavy || heavyTap; o.action2 = swing || swingTap;
+        return o
+    };
 	this.lockKeyboard = function() {
 		isKeyboardLocked = true
 	};
@@ -28381,6 +28392,16 @@ function LobbyHandler(_room, _quickMaps) {
 	let currentStep2 = Infinity;
 	let remainingTime = 0;
 	let controlPlayerId = -1;
+	let predCacheKey = null, predCacheStep = null, predCacheBase = null;
+	if (!window.__bonkPredictKey) {
+		window.__bonkPredictKey = true;
+		window.addEventListener("keydown", function(e) {
+			if (e.code === "F8") {
+				window.__bonkPredict = window.__bonkPredict === false;
+				console.log("[ANTI-DELAY] previsão visual:", window.__bonkPredict ? "ON" : "OFF")
+			}
+		})
+	}
 	function gameEvent(...args) {
 		const eventName = args.shift();
 		for (let i = 0; i < gameEventListeners.length; i++) {
@@ -28880,7 +28901,31 @@ function LobbyHandler(_room, _quickMaps) {
 		const remainder = remainingTime / (1e3 / 30);
 		if (currentStep >= 1 && document.hidden == false) {
 			const inputs = getInputs(currentStep);
-			canvasHandler.render(steps[currentStep - 1], steps[currentStep], remainder, gameSettings, inputs, currentStep)
+			// [ANTI-DELAY] Previsão visual: desenha passo atual -> próximo passo previsto
+			// (com teu input deste instante) em vez de anterior -> atual.
+			// Só afeta o desenho; simulação/rede intactas (sem desync). F8 liga/desliga.
+			let rendered = false;
+			if (window.__bonkPredict !== false && gameSettings.ga == "b" && steps[currentStep]) {
+				try {
+					const predInputs = inputs.slice();
+					if (controlPlayerId != -1 && inputHandler && inputHandler.peekInputs) {
+						predInputs[controlPlayerId] = inputHandler.peekInputs()
+					}
+					const key = currentStep + "|" + JSON.stringify(predInputs[controlPlayerId] || 0);
+					if (predCacheKey !== key || predCacheBase !== steps[currentStep]) {
+						predCacheStep = physics.step(steps[currentStep], predInputs, playerAdmin[currentStep], 30, gameSettings, 1, isTutorial, quickMaps);
+						predCacheKey = key;
+						predCacheBase = steps[currentStep]
+					}
+					canvasHandler.render(steps[currentStep], predCacheStep, remainder, gameSettings, predInputs, currentStep + 1);
+					rendered = true
+				} catch (e) {
+					predCacheKey = null
+				}
+			}
+			if (!rendered) {
+				canvasHandler.render(steps[currentStep - 1], steps[currentStep], remainder, gameSettings, inputs, currentStep)
+			}
 		}
 		f1054v28.update();
 		if (f1054v29.a != f1054v30) {
