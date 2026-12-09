@@ -28865,7 +28865,7 @@ function LobbyHandler(_room, _quickMaps) {
 		}
 		f1079();
 		controlPlayerId = inputs;
-		timeSinceLastFrame = Date.now();
+		timeSinceLastFrame = performance.now();
 		remainingTime = stepId;
 		currentStep = step;
 		steps[step] = map;
@@ -28873,6 +28873,7 @@ function LobbyHandler(_room, _quickMaps) {
 		playerAdmin = playerId;
 		isInGame = true;
 		game.enterFrameDispatcher.subscribe(5, desyncRequest);
+		scheduleTick();
 		$(document).on("keydown", increaseStepTime);
 		Physics();
 		if (gameSettings.map.m.dbv == 2) if (!isTutorial && game.guest == false && gameSettings.map.m.dbv == 2 && game.mapsVotedFor[gameSettings.map.m.dbid] === undefined && gameSettings.map.m.dbid > 0) {
@@ -28902,7 +28903,7 @@ function LobbyHandler(_room, _quickMaps) {
 		}
 		f1079();
 		controlPlayerId = f1064a6;
-		timeSinceLastFrame = Date.now();
+		timeSinceLastFrame = performance.now();
 		remainingTime = f1064a5;
 		currentStep = f1064a2;
 		steps[title] = msg;
@@ -28922,6 +28923,7 @@ function LobbyHandler(_room, _quickMaps) {
 		}
 		isInGame = true;
 		game.enterFrameDispatcher.subscribe(5, desyncRequest);
+		scheduleTick();
 		$(document).on("keydown", increaseStepTime);
 		Physics();
 	};
@@ -28950,6 +28952,7 @@ function LobbyHandler(_room, _quickMaps) {
 	this.destroy = function () {
 		$(document).off("keydown", increaseStepTime);
 		game.enterFrameDispatcher.unsubscribe(desyncRequest);
+		clearTimeout(tickTimer);
 		if (canvasHandler) {
 			canvasHandler.destroy();
 			canvasHandler = null;
@@ -29139,7 +29142,27 @@ function LobbyHandler(_room, _quickMaps) {
 		}
 		gameSettings.map = f1071v12;
 	};
-	function desyncRequest() {
+	let tickTimer = null;
+	function isGameLoopActive() {
+		return game.enterFrameDispatcher.callbacks.some(c => c.handler == desyncRequest);
+	}
+	// Runs each tick when it is due instead of waiting for the next screen frame.
+	function scheduleTick() {
+		clearTimeout(tickTimer);
+		if (!isGameLoopActive()) {
+			return;
+		}
+		const due = 1000 / 30 - remainingTime - (performance.now() - timeSinceLastFrame);
+		tickTimer = setTimeout(onTickTimer, Math.max(1, due + 0.5));
+	}
+	function onTickTimer() {
+		if (!isGameLoopActive()) {
+			return;
+		}
+		advanceGame();
+		scheduleTick();
+	}
+	function advanceGame() {
 		if (currentStep2 != Infinity) {
 			for (let i = currentStep2; i < currentStep; i++) {
 				let f1072v0;
@@ -29153,7 +29176,7 @@ function LobbyHandler(_room, _quickMaps) {
 			}
 			currentStep2 = Infinity;
 		}
-		const f1072v2 = Date.now();
+		const f1072v2 = performance.now();
 		const f1072v3 = f1072v2 - timeSinceLastFrame;
 		remainingTime += f1072v3;
 		timeSinceLastFrame = f1072v2;
@@ -29177,14 +29200,14 @@ function LobbyHandler(_room, _quickMaps) {
 					if (gameSettings.maps.length - 1 <= steps[currentStep].rc) {
 						if (f1072v6.length == 1) {
 							performStep("gameComplete");
-							return;
+							return false;
 						} else {}
 					}
 				}
 				if (gameSettings.gt == 2) {
 					if (f1072v5 >= gameSettings.wl) {
 						performStep("gameComplete");
-						return;
+						return false;
 					}
 				}
 			}
@@ -29209,6 +29232,12 @@ function LobbyHandler(_room, _quickMaps) {
 					room.roundComplete(gameSettings.map.m.dbid, gameSettings.mo);
 				}
 			}
+		}
+		return true;
+	}
+	function desyncRequest() {
+		if (!advanceGame()) {
+			return;
 		}
 		if (game.resetRenderer) {
 			canvasHandler.destroy();
